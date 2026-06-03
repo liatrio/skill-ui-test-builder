@@ -51,11 +51,11 @@ See **[DataModel.md](DataModel.md)** for full field definitions.
 
 The skill defines the **Flow Map's shape** but not the surrounding doc layout. The target repo's existing documentation conventions — where docs live (root markdown, `docs/`, `wiki/`, etc.), how they're styled, what filenames are conventional — are surfaced as a side-effect of P1 (which reads existing docs) and P2/P3 (which read the running app and codebase). Use what's discovered: write all decisions into the repo's docs location in whatever style the repo already uses.
 
-The Flow Map is the one artifact whose name is canonical (default `flow-map.md`); cross-cutting decisions, characterization, scope, and the session journal land alongside the repo's other docs as project-shaped prose. If a repo has no documentation convention yet, propose one and confirm with the user before writing.
+The Flow Map is the one artifact whose name is canonical (default `ui-flow-map.md`); cross-cutting decisions, characterization, scope, and the session journal land alongside the repo's other docs as project-shaped prose. If a repo has no documentation convention yet, propose one and confirm with the user before writing.
 
 | Artifact | Where |
 |---|---|
-| Flow Map | Repo's docs location, `flow-map.md` |
+| Flow Map | Repo's docs location, `ui-flow-map.md` |
 | Cross-cutting decisions (scope, characterization, capability strategies, skip rationale) | Repo's docs location, conventional filename |
 | Session journal | Repo's docs location, conventional filename |
 | Capability code | Repo's test directory (Playwright convention for the project's language) |

@@ -16,6 +16,8 @@ This shapes three behaviors:
 - **Confirm** when the agent has a strong default but the user should have a chance to redirect.
 - **Ask** when there's a real trade-off, or when the answer requires domain knowledge the agent lacks.
 
+**Blocked phases count.** If a phase can't activate — missing inputs, an unreachable service, a failed prerequisite — that is itself a decision and must be surfaced before the workflow proceeds. Announce what's blocked, why, and propose concrete remedies (e.g. "start the service / point me to a different URL / skip this phase"). Never let a phase silently no-op.
+
 ## Pacing
 
 Decisions are paced **one at a time, inline at the moment of need.** No batched "I have 10 questions" moments. Filesystem checkpoints handle interruption; pacing doesn't have to.

@@ -1,6 +1,6 @@
 # Workflow: Flow Map
 
-Produces the **Flow Map** (written into the repo's docs location, default filename `flow-map.md`) — a structured catalog of every user-facing behavior worth testing. Four phases: P1/P2/P3 triangulate in parallel; P4 reconciles.
+Produces the **Flow Map** (written into the repo's docs location, default filename `ui-flow-map.md`) — a structured catalog of every user-facing behavior worth testing. Four phases: P1/P2/P3 triangulate in parallel; P4 reconciles.
 
 This is the entry workflow when no Flow Map exists, or when the app has changed and a Flow Map needs re-discovery.
 
@@ -21,6 +21,8 @@ Each phase activates only when its inputs exist:
 - **P4** always runs.
 
 See **[../Inputs.md](../Inputs.md)** for discovery details.
+
+**A blocked phase is never a silent skip** — see **[../Principles.md](../Principles.md)**. For P2 specifically, the remedy menu is concrete: if the target app doesn't respond, surface the failure and offer "start the app / point me to a different URL / skip P2 for this run." Don't proceed to P4 until the user has chosen.
 
 **Each discovery phase produces three things**, not just Flows:
 
@@ -103,7 +105,7 @@ After regeneration, the **[Tests workflow](Tests.md)** detects changed Flows and
 
 | Artifact | Where | Filled during |
 |---|---|---|
-| Flow Map | Repo's docs location, `flow-map.md` | P1–P3 (candidate), P4 (finalized) |
+| Flow Map | Repo's docs location, `ui-flow-map.md` | P1–P3 (candidate), P4 (finalized) |
 | Project characterization + scope + env tolerance | Repo's docs location | P3, P4 |
 | Session journal | Repo's docs location | End of session |
 

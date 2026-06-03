@@ -4,7 +4,7 @@ A real run of this pipeline **spans many sessions across many days**. A single s
 
 ## The session journal
 
-A persisted, append-only log lives in the repo's docs location under a conventional filename (default `sessions.md`; adopt the project's existing convention if one exists). Each session appends one dated entry on close.
+A persisted, append-only log lives in the repo's docs location under a conventional filename (default `ui-test-builder-sessions.md`; adopt the project's existing convention if one exists). Each session appends one dated entry on close.
 
 Format:
 
@@ -75,6 +75,25 @@ Watch for these signals during a session and **proactively propose ending** at t
 - **User shows fatigue** — short responses, "just decide", deferral language. Offer to break and resume.
 
 The instruction is: **don't push through context fade.** Persist and stop.
+
+## Cycle completion
+
+The session journal is **working state, not permanent history.** It exists to support resumption across sessions; once a cycle is complete, it has no further value (load-bearing decisions live in the Flow Map, the cross-cutting decisions doc, and the test code — not the journal). Git history preserves it for anyone who ever wants to look.
+
+A cycle is **eligible** for completion when:
+
+- No Flow has `status: discovered`, and
+- Every `confirmed` Flow is either `tested` or `skipped`.
+
+When the agent observes that eligibility holds at session close, it surfaces this to the user and asks whether to mark the cycle complete. **The user determines cycle completion** — the agent never closes a cycle unilaterally.
+
+If the user confirms cycle completion:
+
+1. Warn explicitly: "Marking this cycle complete will delete the session journal at `<path>`. Git history preserves it. Confirm?"
+2. On confirmation, delete the journal file.
+3. Emit a one-line summary to chat noting the cycle closed.
+
+If the user declines (or wants to keep the journal for any reason), leave it in place and continue normally.
 
 ## Hand-edits between sessions
 

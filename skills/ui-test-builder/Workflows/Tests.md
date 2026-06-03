@@ -10,12 +10,15 @@ This is the workflow when a Flow Map exists and the user wants tests generated, 
 
 ## P5 — Capability resolution
 
-**Main session.** Extract the Capability needs from the next batch by reading the `preconditions` of its Flows. Also include any cross-cutting Capabilities the project has declared (e.g. a selector convention).
+**Main session.** Extract the Capability needs from the next batch by reading the `capabilities[]` and `preconditions` of its Flows. Also include any cross-cutting Capabilities the project has declared (e.g. a selector convention).
 
 - If all the batch's Capabilities are already proven (helper / fixture code exists in the repo's test directory and passed in prior batches), skip P5 and go to P6.
-- For each new Capability, propose a strategy informed by common patterns — e.g. for auth: API-based login + storage state, UI login on each test, fixture user pool. Confirm per Capability before generating helper code.
+- For each new Capability, **read its entry in the [Capabilities catalog](../Capabilities.md)** (if it's a catalog-named capability). The entry's "Default resolution strategies" seed the proposal — adapt them to the project's existing patterns. For novel capabilities (not in the catalog), reason from the Flow's needs directly.
+- Propose a strategy per Capability; confirm with the user before generating helper code.
 - Capability code lands in the repo's test directory, following the Playwright convention for the project's language.
 - **Record the chosen strategy and rationale in the repo's docs location.** P6 reads these decisions from there — same source the human reads. There is no separate handoff channel.
+
+**Data cleanup is a Capability like any other.** When the batch contains a Flow tagged `data cleanup`, P5 resolves a teardown strategy (UI-driven delete, API-driven delete, DB rollback, accept-leakage with rationale) before P6 generates the test. P6's generated test must satisfy that strategy — see "Per-Flow done" below.
 
 **Capabilities are not filtered by scope.** If an in-scope Flow needs auth, the auth Capability is resolved regardless of whether the login Flow itself is in scope. Scope filters Flows; Capabilities follow Flows.
 
@@ -23,9 +26,11 @@ This is the workflow when a Flow Map exists and the user wants tests generated, 
 
 **Sub-agent per batch.** Each batch sub-agent (`general-purpose`) is pointed at:
 
-- The Flows in the batch (with their full data: steps, expected_outcome, branches).
+- The Flows in the batch (with their full data: steps, expected_outcome, branches, `capabilities[]`).
 - The repo's docs location — capability strategies, project characterization, and any selector/style conventions recorded during P1–P5 live there.
 - The repo's existing test directory and prior test files — the patterns established by previous batches are read directly from the code, not re-described.
+
+**The sub-agent must satisfy every capability tagged on each Flow.** For Flows tagged `data cleanup`, the generated test must include teardown matching the strategy P5 resolved (typically an `afterEach` / `afterAll` hook or a fixture wrapping create+delete). Tests that create data without cleanup are drafts, not done — see Per-Flow done below.
 
 It returns: the new test files plus a short summary of assumptions made. The main session sees `batch N done` plus the diff, **not** the generation transcript. This keeps the main session's context proportional to capability-resolution turns + batch summaries, not to app size.
 
@@ -45,13 +50,14 @@ This is a constraint on the skill's own execution, not on the generated tests. T
 
 ### Per-Flow done
 
-A Flow's test is done when all three hold:
+A Flow's test is done when all four hold:
 
 - The test file exists in the right place for the project's conventions.
 - The test is **useful** — it asserts the Flow's `expected_outcome`, not just that the page loads.
+- The test **cleans up data it created** — if the Flow is tagged with `data cleanup` (or any equivalent capability), the test must run the teardown strategy P5 resolved. Verify by re-running the test against a clean baseline and confirming no record-count growth, or by inspection of the teardown code. A test that creates data and doesn't clean up is a draft, not done.
 - The test **passes** when run.
 
-A test that fails on first run is a **draft, not done** — investigate in-session (selector mismatch, Capability misconfiguration, missed precondition) and fix before moving on. The Flow's `status` stays `confirmed` until the test passes, at which point it flips to `tested`. If the failure is genuinely an app bug, surface it and ask the user how to handle: `skipped` with rationale, leave `confirmed` pending app fix, or pause.
+A test that fails on first run is a **draft, not done** — investigate in-session (selector mismatch, Capability misconfiguration, missed precondition, teardown error) and fix before moving on. The Flow's `status` stays `confirmed` until the test passes, at which point it flips to `tested`. If the failure is genuinely an app bug, surface it and ask the user how to handle: `skipped` with rationale, leave `confirmed` pending app fix, or pause.
 
 A batch that runs 3+ times in one session is a signal to propose a session break. See **[../Sessions.md](../Sessions.md)**.
 

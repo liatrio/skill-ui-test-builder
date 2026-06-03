@@ -40,7 +40,7 @@ For the interaction style (recommend-then-ask, surface every decision, pacing, r
 - **User Flow** — atomic, intent-oriented unit (a single user goal). Described in intent terms, never UI/selector terms. _Avoid_: test case, scenario, user story, journey.
 - **Branch** — named error/edge path attached to a step of a parent Flow. _Avoid_: variant, alternate path, error case.
 - **Journey** — named composition of Flows for a higher-level goal. _Avoid_: workflow, sequence.
-- **Capability** — shared prerequisite implemented as code (auth, fixtures, flags). _Avoid_: dependency, helper, prerequisite.
+- **Capability** — shared prerequisite implemented as code (auth, data cleanup, fixtures, flags). Tagged on Flows during discovery against the [Capabilities catalog](Capabilities.md), resolved as a strategy in P5. _Avoid_: dependency, helper, prerequisite.
 - **Priority** — `high` | `medium` | `low`.
 - **Provenance** — sources that contributed a Flow.
 - **Status** — per-Flow workflow marker: `discovered` → `confirmed` → `tested` | `skipped`.

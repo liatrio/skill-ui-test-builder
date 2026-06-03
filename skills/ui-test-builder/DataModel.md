@@ -13,6 +13,7 @@ Fields:
 - `steps` — ordered, intent-level actions (e.g. "enter email", "submit form"). Not "click `#submit-btn`".
 - `expected_outcome` — observable success state for the happy path.
 - `branches[]` — named error / edge paths (see Branch below).
+- `capabilities[]` — names of shared prerequisites this Flow depends on. Tagged during P1/P2/P3 against the [Capabilities catalog](Capabilities.md), reconciled in P4, resolved as strategies in P5. The catalog is a reference list of common capabilities; the field accepts any name (catalog or novel).
 - `priority` — `high` | `medium` | `low`.
 - `provenance` — sources that contributed this Flow (see Provenance below).
 - `status` — `discovered` | `confirmed` | `tested` | `skipped`. Supports resumption mid-phase across sessions. See [Sessions.md](Sessions.md).
@@ -47,22 +48,24 @@ A named composition of User Flows representing a higher-level user goal. Example
 
 ## Capability
 
-A shared prerequisite that unblocks test generation for one or more Flows. Common examples: auth strategies, test-data fixtures, feature-flag toggles, env configuration. **The set is open, not enumerated.** Whatever a Flow declares in `preconditions` and another Flow can reuse becomes a Capability.
+A shared prerequisite that unblocks test generation for one or more Flows. Common examples: authentication, data cleanup, test-data seeding, feature-flag toggles, viewport variations. **The set is open, not enumerated** — projects have unique capabilities the catalog does not name.
+
+The **[Capabilities catalog](Capabilities.md)** lists common capabilities with signals discovery phases can match against and default resolution strategies P5 uses as starting points. Treat the catalog as a reference, not a constraint: discovery phases still flag novel capabilities they encounter.
 
 Implementation rules:
 
+- Capabilities are tagged onto Flows during discovery (`capabilities[]` on a Flow).
 - Capabilities are implemented as **code** (helpers / fixtures) in the repo's test directory, following the Playwright convention for the project's language.
 - **Never** as a separate documentation artifact.
-- Flows reference Capabilities **by name** in their preconditions.
 - The data model carries **no Capability type enum** — adapt to whatever shape the project demands.
 
-P5 proposes strategies per Capability informed by common patterns; the user confirms or redirects.
+P5 reads the catalog entry for each Capability the batch references, then proposes a strategy informed by the entry's defaults and the project's existing patterns. The user confirms or redirects.
 
 ## Selectors
 
 **Selectors live exclusively in generated test code** — no persisted selector document, no selector cache. A doc that does not exist cannot drift.
 
-A project's selector convention (a `data-testid` scheme, a design-system component library with stable roles, a custom test-attribute pattern) is **just another Capability**. It is surfaced like any other Capability — discovered during P1/P2/P3 (docs that describe the convention, codebase that uses `data-testid` attributes, browser exploration that reveals stable roles), confirmed in P4, and its strategy resolved in P5 alongside auth, fixtures, etc. P6 reads the chosen strategy from the repo's docs the same way it reads any other capability decision. Projects with no selector convention default to Playwright's role-and-text selectors and need no Capability.
+A project's selector convention (a `data-testid` scheme, a design-system component library with stable roles, a custom test-attribute pattern) is **just another Capability** — typically novel (not in the [catalog](Capabilities.md)) since it varies per project. It is surfaced like any other Capability — discovered during P1/P2/P3 (docs that describe the convention, codebase that uses `data-testid` attributes, browser exploration that reveals stable roles), confirmed in P4, and its strategy resolved in P5 alongside auth, fixtures, etc. P6 reads the chosen strategy from the repo's docs the same way it reads any other capability decision. Projects with no selector convention default to Playwright's role-and-text selectors and need no Capability.
 
 ## Priority
 

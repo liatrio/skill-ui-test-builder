@@ -32,6 +32,8 @@ See **[../Inputs.md](../Inputs.md)** for discovery details.
 
 All three are tagged with provenance and `status: discovered`.
 
+**Each phase also tags `capabilities` on its candidate Flows.** Consult the **[Capabilities catalog](../Capabilities.md)** — each entry lists signals to match against (per phase). Add catalog-named capabilities to the Flow's `capabilities[]`. Add novel capabilities (not in the catalog) using descriptive names. P4 reconciles capability tagging like any other field.
+
 ## P1 — Documentation extraction
 
 Sub-agent (`general-purpose`) reads root markdown (`README.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`) and the repo's docs location if present. Extracts:
@@ -39,6 +41,7 @@ Sub-agent (`general-purpose`) reads root markdown (`README.md`, `ARCHITECTURE.md
 - Flows from prose describing user actions.
 - Branches from prose describing error states, validation, or failure modes ("if the email is already taken…").
 - Journeys from prose describing end-to-end paths ("getting started", "full onboarding").
+- **Capabilities** per Flow by matching docs against the [Capabilities catalog](../Capabilities.md)'s "Signals in P1" entries (e.g. doc says "create a new pet" → tag `data cleanup`; "you'll need to log in" → tag `authentication`).
 
 Tags each with `provenance: extracted from <file>` and `status: discovered`. Returns the candidate list.
 
@@ -51,10 +54,22 @@ Sub-agent (`general-purpose`) uses the `agent-browser` skill to exercise the liv
 - Flows by navigating the app's reachable surface.
 - Branches by hitting validation messages, error states, and failure responses while exploring.
 - Journeys only when a multi-step path is obviously linear in the UI (e.g. a wizard).
+- **Capabilities** per Flow by matching observations against the [Capabilities catalog](../Capabilities.md)'s "Signals in P2" entries (e.g. login wall → `authentication`; form that creates a record visible after reload → `data cleanup`; mobile-specific UI at narrow widths → `viewport / responsive`).
 
 Tags each with `provenance: discovered via browser exploration` and `status: discovered`.
 
 Scaling: P2's aggressiveness is bounded by **environment tolerance** (see **[../Inputs.md](../Inputs.md)**). `throwaway` permits mutations; `shared-dev` avoids irreversible actions; `production` is refused.
+
+### P2 data cleanup
+
+P2 exploration commonly creates persistent data (registering users, adding records, submitting forms). Leaked exploration data pollutes the target app and confuses later sessions. P2 cleans up best-effort, immediately, with a manifest:
+
+- **Disposable prefix.** Anything P2 creates uses a recognizable prefix: `P2Probe-<timestamp>` (e.g. `P2Probe-1717420800`). This makes leaked records identifiable for manual cleanup.
+- **Immediate cleanup.** After exercising a create-style Flow, P2 attempts to delete the record it just created via the app's own UI (or API if the agent observed one). Cleaning up immediately tests the delete flow as a side effect and keeps the app clean as exploration progresses.
+- **Manifest.** P2 appends every intentional create-action to a `p2-exploration-manifest.md` in the repo's docs location. Each entry records: identifier created, the Flow that created it, whether cleanup succeeded. Items that couldn't be cleaned up remain in the manifest with a note so the user can clean manually or wire them into a P5 cleanup strategy later.
+- **Don't block on cleanup.** If the delete UI is broken or absent, log the leak to the manifest and continue exploration. Leaked records are surfaced in P4 as part of capability tagging — the Flow that created them gets `data cleanup` tagged.
+
+P2 does not know with certainty what is "persistent" — backend visibility is opaque. The above is a best-effort, not a guarantee. Records that *might* be persistent are treated as if they were.
 
 ## P3 — Codebase analysis
 
@@ -63,6 +78,7 @@ Sub-agent (`Explore`) **characterizes the project first** — language, framewor
 - Flows from whatever the project's conventions reveal (routes, views, route handlers, templates).
 - Branches from explicit failure paths in handlers (error responses, validation, guarded redirects).
 - Journeys from composed sequences (multi-step wizards, signup → confirm → setup chains).
+- **Capabilities** per Flow by matching code against the [Capabilities catalog](../Capabilities.md)'s "Signals in P3" entries (e.g. POST handler writing to DB → `data cleanup`; auth middleware → `authentication`; WebSocket handler → `real-time updates`; feature-flag library → `feature flags`).
 
 Tags each with `provenance: implied by <route/file>` and `status: discovered`.
 
@@ -72,18 +88,84 @@ P3 imposes no assumptions about the target stack — any reasonably-conventional
 
 ## P4 — Reconciliation interview
 
-**Main session, conversational.** Walk the user through:
+**Main session, conversational.** The conversation drives changes against an artifact the user can read in real time.
 
-1. **Conflicts** — Flows where sources disagree. Resolve each.
-2. **Weak provenance** — Flows only one source claims. Confirm or drop each.
-3. **Gaps (Flows)** — ask for Flows no source can see (the ones only the user knows about).
-4. **Branches** — for each confirmed Flow, walk its candidate Branches and ask for failure modes no source surfaced. A Flow with no branches is fine; a Flow with branches needs each one's `condition` and `expected_outcome` confirmed.
-5. **Journeys** — confirm each candidate Journey (its Flow references must all exist and be `confirmed`); ask the user for Journeys no source can see. Drop any Journey with fewer than two referenced Flows.
-6. **Priority** — confirm the proposed Priority per Flow; correct as needed.
+### Write the draft Flow Map first
+
+Before any conversational turn, **merge P1/P2/P3 candidates into `ui-flow-map.md` as a draft**. Every candidate Flow lands in the file with full fields populated. This is the user's review surface — the chat is for decisions, not for re-presenting the data.
+
+Mark each Flow's initial status based on confidence:
+
+- `confirmed` — all three phases agreed *and* (in regeneration mode) a passing test already exists.
+- `discovered` — everything else, including weak-provenance, conflicts, and brand-new findings.
+
+Open the conversation with a **one-paragraph summary**, not tables:
+
+> "Wrote 24 flows to `docs/ui-flow-map.md` — 18 already covered by passing tests, 4 are new since the last run, 2 have conflicts that need your call. Walking through new flows and conflicts below; the file has the full detail."
+
+Do not paste flow tables into chat. The artifact is the table.
+
+### Walk decisions in this order
+
+**1. New flows first** — these are the primary value of the run.
+
+For each Flow that's new (no prior coverage, or no prior Flow Map entry in regeneration mode):
+
+- Treat it as **in scope by default** — do not ask "is this relevant?". The user redirects with "drop that one" if they disagree.
+- Ask only for **priority** (`high` / `medium` / `low`). The default is `medium` unless the discovery phase had a strong signal.
+- Flip status to `confirmed` after priority is set; update the file inline.
+
+**2. Conflicts that affect test behavior.**
+
+A conflict is "test-relevant" if resolving it changes what a Playwright test asserts on. Examples of test-relevant conflicts:
+
+- "Submitting an empty required field — does the form reject (validation error visible) or accept (success state)?"
+- "After delete — does the user see a confirmation step first, or is delete immediate?"
+- "Past-date scheduling — accepted or rejected?"
+
+Examples of **not** test-relevant (do not surface for discussion):
+
+- GET vs POST routing for an endpoint
+- Controller/handler file paths
+- HTTP status codes when the user-visible UI is identical
+- Internal redirect chains that resolve to the same destination
+
+For each test-relevant conflict, frame the question around **expected user-visible behavior**, not "which phase is right":
+
+> "When the user submits the visit form without selecting a vet, what should happen? (a) form rejects with a 'vet required' error, (b) form submits successfully. P3+P1 say (a); P2 observed (b). Recommendation: (a)."
+
+After the user decides, update the Flow in `ui-flow-map.md` and flip status to `confirmed`.
+
+**3. Filtered conflicts — list-only.**
+
+Mention any conflicts that were filtered out as not test-relevant so the user is aware and can pull any in for discussion:
+
+> "Also filtered out (not test-relevant — say if you want any of these): GET vs POST on `/delete`, redirect status code on logout, controller path for the search endpoint."
+
+Do not walk through these one by one. They are listed for transparency, not for decisions.
+
+**4. Weak provenance** — Flows only one source claims.
+
+Surface each, recommend confirm or drop based on plausibility. Update status as the user decides.
+
+**5. Branches** — for each confirmed Flow with candidate Branches, walk them and ask for failure modes no source surfaced. A Flow with no branches is fine; a Flow with branches needs each one's `condition` and `expected_outcome` confirmed.
+
+**6. Journeys** — confirm each candidate Journey (its Flow references must all exist and be `confirmed`); ask the user for Journeys no source can see. Drop any Journey with fewer than two referenced Flows.
+
+**7. Gaps (Flows)** — final pass: ask for Flows no source could see (the ones only the user knows about).
+
+**8. Capabilities tagging** — surface the `capabilities` set tagged across all confirmed Flows. Show the list once, ask the user to flag any that are misapplied or missing. Do not walk per-Flow — capabilities are reconciled in aggregate.
+
+### Skip rules for priority
+
+- **Already-tested flows skip the priority question entirely.** Priority only drives test-creation order in P6; flows with a passing test don't need ordering. Leave their priority field as whatever it was (or unset).
+- **New flows always get a priority.** The user assigns it as part of step 1 above.
+
+### Pacing
 
 Pace decisions one at a time, inline. See **[../Principles.md](../Principles.md)**.
 
-**Mark each Flow's `status` as you go**: candidates start at `discovered`; each Flow flips to `confirmed` once its name, priority, and branches are settled. This is what enables P4 to span sessions.
+**Update `ui-flow-map.md` after every decision.** Eager persistence — the file always reflects the latest confirmed state, so the user can interrupt and resume without losing context.
 
 **P4 may span multiple sessions** for large apps. When the interview is running long (~20 turns), propose pausing at the next Flow boundary, journal what's done, resume next session. See **[../Sessions.md](../Sessions.md)**.
 
@@ -99,14 +181,17 @@ Re-running this workflow against an evolved app is not a separate mode — it's 
 4. **Delta reconciliation.** P4 reconciles only what's changed — additions, removals, modifications. Untouched Flows are confirmed-by-omission, keeping P4 short.
 5. **User decisions persist.** Priorities, scope exclusions carry across re-runs.
 
+**Newly discovered flows are the headline.** The P4 opener leads with them: "Wrote N flows to the map — M are new, K changed, the rest are unchanged." The conversation walks the new flows first (assigning priority), then changes, then conflicts. Untouched flows with passing tests are not re-confirmed and not assigned priority.
+
 After regeneration, the **[Tests workflow](Tests.md)** detects changed Flows and updates tests in place. Re-runs scale with the size of the change, not the size of the app.
 
 ## Persistence (this workflow)
 
 | Artifact | Where | Filled during |
 |---|---|---|
-| Flow Map | Repo's docs location, `ui-flow-map.md` | P1–P3 (candidate), P4 (finalized) |
+| Flow Map | Repo's docs location, `ui-flow-map.md` | P1–P3 (draft merge before any P4 turn), P4 (decisions update inline) |
 | Project characterization + scope + env tolerance | Repo's docs location | P3, P4 |
+| P2 exploration manifest | Repo's docs location, `p2-exploration-manifest.md` | P2 (per create-action), cleared when P2 next runs |
 | Session journal | Repo's docs location | End of session |
 
 ## On done (this workflow)

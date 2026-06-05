@@ -58,8 +58,11 @@ The Flow Map is the one artifact whose name is canonical (default `ui-flow-map.m
 | Flow Map | Repo's docs location, `ui-flow-map.md` |
 | Cross-cutting decisions (scope, characterization, capability strategies, skip rationale) | Repo's docs location, conventional filename |
 | Session journal | Repo's docs location, conventional filename |
+| App-testability suggestions | Repo's docs location, `app-testability-suggestions.md` |
 | Capability code | Repo's test directory (Playwright convention for the project's language) |
 | Generated tests | Repo's test directory |
+
+**The skill does not modify the app under test.** When the skill hits a wall that is an app-side problem (a resource that can't be deleted, missing `data-testid` conventions, no programmatic state reset, etc.), it captures the issue as an entry in `app-testability-suggestions.md` rather than working around it in test code. The suggestions doc is a punch list for the app team — not a deliverable this skill implements.
 
 The project's docs and test code are the source of truth — no session-state file. Hand-edits between sessions are the new truth; the agent reads artifacts fresh at session start and adapts.
 

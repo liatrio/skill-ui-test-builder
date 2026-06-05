@@ -59,6 +59,15 @@ Implementation rules:
 - **Never** as a separate documentation artifact.
 - The data model carries **no Capability type enum** — adapt to whatever shape the project demands.
 
+### What qualifies as a Capability
+
+A candidate qualifies as a Capability only if **both** hold:
+
+1. **It is implemented as code** — a helper, fixture, or shared setup module. If the only artifact is documentation or prose, it is not a Capability.
+2. **It is shared** — used by 2+ Flows, OR it encodes a project-wide convention (selector strategy, auth provider, env setup) even if currently used once.
+
+Single-use setup that only ever applies to one test is **not a Capability** — it belongs in the test file itself. If a tag fails this bar, drop the tag and fold the setup into the test. P4 (during reconciliation) and P5 (before generating helper code) both apply this check.
+
 P5 reads the catalog entry for each Capability the batch references, then proposes a strategy informed by the entry's defaults and the project's existing patterns. The user confirms or redirects.
 
 ## Selectors

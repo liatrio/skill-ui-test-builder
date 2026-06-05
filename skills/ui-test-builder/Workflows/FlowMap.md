@@ -154,7 +154,15 @@ Surface each, recommend confirm or drop based on plausibility. Update status as 
 
 **7. Gaps (Flows)** — final pass: ask for Flows no source could see (the ones only the user knows about).
 
-**8. Capabilities tagging** — surface the `capabilities` set tagged across all confirmed Flows. Show the list once, ask the user to flag any that are misapplied or missing. Do not walk per-Flow — capabilities are reconciled in aggregate.
+**8. Capabilities tagging** — surface the `capabilities` set tagged across all confirmed Flows as a structured summary. For each capability, show:
+
+- **Name**
+- **What it is** — one line
+- **Flow count** — how many confirmed Flows are tagged with it
+
+Ask the user to flag any that are misapplied or missing. Do not walk per-Flow — capabilities are reconciled in aggregate. This step runs before the Flow Map workflow closes and before the Tests workflow begins; a bare name list is not enough to evaluate against.
+
+**Apply the qualification check.** Per [../DataModel.md](../DataModel.md), a Capability must be code-shaped *and* shared across 2+ Flows (or a project-wide convention). Any capability with a Flow count of 1 that isn't a project-wide convention is a candidate to drop — surface those explicitly and recommend folding the setup into the single Flow's test.
 
 ### Skip rules for priority
 
@@ -192,6 +200,7 @@ After regeneration, the **[Tests workflow](Tests.md)** detects changed Flows and
 | Flow Map | Repo's docs location, `ui-flow-map.md` | P1–P3 (draft merge before any P4 turn), P4 (decisions update inline) |
 | Project characterization + scope + env tolerance | Repo's docs location | P3, P4 |
 | P2 exploration manifest | Repo's docs location, `p2-exploration-manifest.md` | P2 (per create-action), cleared when P2 next runs |
+| App-testability suggestions | Repo's docs location, `app-testability-suggestions.md` | P2 (when exploration reveals app-side gaps), P4 (when reconciliation surfaces them) |
 | Session journal | Repo's docs location | End of session |
 
 ## On done (this workflow)

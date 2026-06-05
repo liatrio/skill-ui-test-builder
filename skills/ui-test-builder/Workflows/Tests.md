@@ -14,9 +14,24 @@ This is the workflow when a Flow Map exists and the user wants tests generated, 
 
 - If all the batch's Capabilities are already proven (helper / fixture code exists in the repo's test directory and passed in prior batches), skip P5 and go to P6.
 - For each new Capability, **read its entry in the [Capabilities catalog](../Capabilities.md)** (if it's a catalog-named capability). The entry's "Default resolution strategies" seed the proposal — adapt them to the project's existing patterns. For novel capabilities (not in the catalog), reason from the Flow's needs directly.
-- Propose a strategy per Capability; confirm with the user before generating helper code.
 - Capability code lands in the repo's test directory, following the Playwright convention for the project's language.
 - **Record the chosen strategy and rationale in the repo's docs location.** P6 reads these decisions from there — same source the human reads. There is no separate handoff channel.
+
+### Qualification check
+
+Before proposing a strategy, re-check the capability against the qualification rule in [../DataModel.md](../DataModel.md): code-shaped *and* shared across 2+ Flows (or a project-wide convention). If a capability tagged in P4 fails the bar — e.g. only one Flow ended up depending on it and it isn't a project-wide convention — drop the capability and fold the setup into that Flow's test. Note the drop and rationale in the repo's docs.
+
+### Conversational design before implementation
+
+Each new Capability is designed conversationally *before* any helper code is written. Per Capability, present:
+
+- **What this capability does** — one line.
+- **Which Flows depend on it** — count plus one or two exemplar Flow names.
+- **Proposed strategy** — high-level approach (e.g. "API-based login, reuse `storageState` across tests"). No code, no file paths, no fixture signatures yet.
+
+Then ask the user for redirects. Keep the discussion high-level — implementation details are for the code, not the chat. Only after the user confirms does P5 write the helper.
+
+**One Capability per turn**, per the pacing rule in [../Principles.md](../Principles.md). Do not batch "here are four capabilities, sign off on all of them" — present one, get the confirmation, implement, move to the next.
 
 **Data cleanup is a Capability like any other.** When the batch contains a Flow tagged `data cleanup`, P5 resolves a teardown strategy (UI-driven delete, API-driven delete, DB rollback, accept-leakage with rationale) before P6 generates the test. P6's generated test must satisfy that strategy — see "Per-Flow done" below.
 
@@ -48,13 +63,34 @@ Per-Flow done (below) requires running the test in-session. **The skill never ex
 
 This is a constraint on the skill's own execution, not on the generated tests. The tests themselves are portable artifacts — the user may run them against any environment, including production, outside this skill (smoke checks, post-deploy verification, etc.).
 
+### Suite baseline (session start)
+
+On first entry to the Tests workflow in a session, if a test suite already exists, run it once to capture the **baseline** — the set of tests passing and failing *before* this session writes anything. Surface the result and recommend-then-ask:
+
+> "5 tests already fail before this session starts. Recommend: leave them for now and only block on regressions this session introduces. Address them, ignore, or pause?"
+
+Default to ignore — pre-existing failures are out of scope unless the user pulls them in. Record the baseline (test names + pass/fail) in the repo's docs alongside the capability strategies; later batches read it from there.
+
+### Batch-close suite run
+
+At the end of every batch (after P6 generates the batch's tests and per-Flow done is satisfied for each), **run the full test suite** — not just the new tests — and surface the runner output in chat as evidence. The gate is:
+
+- **No regressions** (no previously-passing test now fails) → batch passes; Flows in the batch flip to `tested`.
+- **Regressions present** → batch is a draft. Investigate and fix the regression before any Flow in the batch flips to `tested`. Common causes: shared state between tests, cleanup-order coupling, a new Capability's helper interfering with existing tests.
+- **Pre-existing failures stay visible** in the report every batch, but do not block. The user can pull any in for focus.
+
+The full-suite run is non-negotiable — running only the batch's tests masks cross-test interactions that are exactly what an integration suite is supposed to catch.
+
 ### Per-Flow done
 
 A Flow's test is done when all four hold:
 
 - The test file exists in the right place for the project's conventions.
 - The test is **useful** — it asserts the Flow's `expected_outcome`, not just that the page loads.
-- The test **cleans up data it created** — if the Flow is tagged with `data cleanup` (or any equivalent capability), the test must run the teardown strategy P5 resolved. Verify by re-running the test against a clean baseline and confirming no record-count growth, or by inspection of the teardown code. A test that creates data and doesn't clean up is a draft, not done.
+- **Every Capability tagged on the Flow is codified and referenced.** Verified by *code inspection*, not test execution:
+  - For each tagged Capability, a helper / fixture / shared module exists in the test directory that implements the strategy P5 resolved.
+  - The Flow's test file actually invokes it — imports the helper, declares the fixture, calls the hook. A test that depends on a Capability but does not reference its code is a draft, not done.
+  - **Exception: `accept-leakage` strategies.** When P5 resolved a Capability as "accept leakage" (e.g. data cleanup is impossible because the app has no delete path), there is no helper to reference. The rationale lives in the docs, and the gap is recorded in the app-testability suggestions doc — see [Persistence](#persistence-this-workflow). The test is still done; the *app* has a known limitation.
 - The test **passes** when run.
 
 A test that fails on first run is a **draft, not done** — investigate in-session (selector mismatch, Capability misconfiguration, missed precondition, teardown error) and fix before moving on. The Flow's `status` stays `confirmed` until the test passes, at which point it flips to `tested`. If the failure is genuinely an app bug, surface it and ask the user how to handle: `skipped` with rationale, leave `confirmed` pending app fix, or pause.
@@ -113,9 +149,21 @@ Re-runs scale with the size of the change, not the size of the app.
 |---|---|---|
 | Flow Map (`status` updates) | Repo's docs location | P5/P6 |
 | Capability strategies + rationale | Repo's docs location | P5 |
+| App-testability suggestions | Repo's docs location, `app-testability-suggestions.md` | P5/P6 (on accept-leakage, brittle selectors, missing reset paths, etc.) |
 | Session journal | Repo's docs location | End of session |
 | Capability code | Repo's test directory | P5 |
 | Generated tests | Repo's test directory | P6 |
+
+### When to append an app-testability suggestion
+
+Every time the skill works around an app-side limitation instead of through it, append an entry to `app-testability-suggestions.md`. Triggers include:
+
+- P5 resolved a Capability as `accept-leakage` because the app has no delete / reset path.
+- Selectors are brittle because the app lacks a `data-testid` (or equivalent) convention.
+- A Flow can't be exercised because the app has no programmatic way to reach a precondition state.
+- Anything else that would make the tests simpler, more reliable, or more honest if the app were changed.
+
+Each entry: one-line description, the Flow(s) affected, and the concrete app change that would resolve it. The doc is read by the app team; the skill never modifies the app to "fix" what's in it.
 
 ## On done (this workflow)
 

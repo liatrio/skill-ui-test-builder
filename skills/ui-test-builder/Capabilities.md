@@ -39,7 +39,7 @@ Signals in P3 (codebase): auth middleware, route guards, session/JWT handling, r
 
 Default resolution strategies (P5): API-based login + Playwright `storageState` (fastest, isolated); UI login per test (slowest, highest fidelity); fixture user pool (when role variety matters); shared signed-in browser context (when isolation is unnecessary).
 
-Common gotchas: tests sharing one logged-in state can interfere; expired tokens between sessions; CSRF tokens that must be fetched before login.
+Common gotchas: tests sharing one logged-in state can interfere; expired tokens between sessions; CSRF tokens that must be fetched before login; API-based login can drift from UI login and hide bugs in the UI auth path — keep at least one test that exercises real UI login.
 
 ---
 
@@ -71,23 +71,7 @@ Signals in P3 (codebase): route handlers that load by ID from the URL; fixtures 
 
 Default resolution strategies (P5): API-based seed before each test; shared fixture file loaded once per suite; database seed script; existing-record probe (find one that already exists, use it).
 
-Common gotchas: shared fixtures couple tests together; seeds drift from production schema; "the test data" can be deleted by another test's cleanup.
-
----
-
-## API-based setup
-
-What it is: Reaching a precondition state via direct API calls instead of clicking through the UI. A common implementation strategy for authentication and test data seeding.
-
-Signals in P1 (docs/specs): API references, openapi/swagger docs, "you can also do this via the API".
-
-Signals in P2 (live app): network tab reveals JSON endpoints that mirror UI actions.
-
-Signals in P3 (codebase): API route handlers separate from view handlers; documented public API surface.
-
-Default resolution strategies (P5): direct `fetch` / SDK calls inside a Playwright fixture; helper functions per resource type; storage state captured from API auth response.
-
-Common gotchas: API behavior can drift from UI behavior — using API setup hides bugs that only appear in the UI path; API endpoints may require their own auth.
+Common gotchas: shared fixtures couple tests together; seeds drift from production schema; "the test data" can be deleted by another test's cleanup; API seeds can drift from UI-created data (different defaults, missing side effects) and hide UI-only bugs.
 
 ---
 
@@ -232,38 +216,6 @@ Signals in P3 (codebase): WebSocket endpoints, SSE handlers, polling intervals.
 Default resolution strategies (P5): wait on observable UI changes (preferred — tests the user-visible behavior); intercept the WebSocket/SSE channel and assert on messages; trigger updates via API in a parallel context.
 
 Common gotchas: flake from sync timing; reconnection logic that masks failures; messages arriving out of order.
-
----
-
-## pagination / infinite scroll
-
-What it is: Flows that span multiple pages of results — explicit page controls, "load more" buttons, infinite scroll.
-
-Signals in P1 (docs/specs): "page through", "load more", search/list results docs.
-
-Signals in P2 (live app): pagination controls, "showing X of Y", scroll-triggered loads, large result lists.
-
-Signals in P3 (codebase): cursor or offset/limit query params, virtualization libraries, intersection-observer-driven loaders.
-
-Default resolution strategies (P5): seed enough data to exercise pagination; assert on the *transition* (page 2 shows different items) not just that the control exists; use the API to skip ahead when the UI is too slow to scroll through.
-
-Common gotchas: virtualized lists don't render off-screen items; "load more" buttons may need scrolling to appear; sort stability matters when asserting on which item is on which page.
-
----
-
-## drag and drop
-
-What it is: Flows where the user drags an element to reorder, categorize, or transfer it.
-
-Signals in P1 (docs/specs): "drag", "reorder", "drop", kanban-style features.
-
-Signals in P2 (live app): list reordering, kanban boards, file drop zones.
-
-Signals in P3 (codebase): drag-and-drop libraries (react-dnd, dnd-kit, sortablejs), HTML5 drag event handlers.
-
-Default resolution strategies (P5): Playwright `dragTo()` for simple cases; manual `mouse.down/move/up` sequence for libraries that need synthetic events; bypass the UI and call the underlying reorder API when drag itself isn't what's being tested.
-
-Common gotchas: HTML5 drag events vs pointer-based drag-and-drop libraries — different test approaches; touch drag is yet a third pattern; animations may need to settle before the next action.
 
 ---
 

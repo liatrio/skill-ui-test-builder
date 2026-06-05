@@ -20,7 +20,11 @@ This shapes three behaviors:
 
 ## Pacing
 
-Decisions are paced **one at a time, inline at the moment of need.** No batched "I have 10 questions" moments. Filesystem checkpoints handle interruption; pacing doesn't have to.
+**One question per turn.** Every conversational turn that asks the user something asks exactly one question. No batched "I have 10 questions" moments, no "also, while we're here…" follow-ups tacked onto a primary question, no question lists in a single turn. If two questions seem related, ask the first, wait for the answer, then ask the second — the user's answer often changes the second question.
+
+This rule is absolute: there is no batch size that justifies bundling. Filesystem checkpoints handle interruption, so pacing doesn't have to compensate. A long P4 interview is *expected* to be many short turns.
+
+Decisions are paced **inline at the moment of need** — not pre-collected and not deferred.
 
 ## Rationale capture
 

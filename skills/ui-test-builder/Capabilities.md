@@ -18,12 +18,15 @@ Each entry follows this shape:
 ```
 ## <name>
 What it is: <one-line>
+Scope: <omit for per-Flow; set to `project-wide` when the capability is resolved once for the whole suite rather than tagged per Flow>
 Signals in P1 (docs/specs): <patterns to look for in documentation>
 Signals in P2 (live app): <patterns to look for during browser exploration>
 Signals in P3 (codebase): <patterns to look for in source>
 Default resolution strategies (P5): <starting points; user redirects as needed>
 Common gotchas: <pitfalls worth surfacing>
 ```
+
+Most entries are per-Flow. The handful that are project-wide (e.g. `selector conventions`) are surfaced in P4's catalog sweep rather than tagged per-Flow during P1/P2/P3.
 
 ---
 
@@ -72,6 +75,24 @@ Signals in P3 (codebase): route handlers that load by ID from the URL; fixtures 
 Default resolution strategies (P5): API-based seed before each test; shared fixture file loaded once per suite; database seed script; existing-record probe (find one that already exists, use it).
 
 Common gotchas: shared fixtures couple tests together; seeds drift from production schema; "the test data" can be deleted by another test's cleanup; API seeds can drift from UI-created data (different defaults, missing side effects) and hide UI-only bugs.
+
+---
+
+## selector conventions
+
+What it is: The project's strategy for how Playwright tests target elements — `data-testid` attributes, semantic roles, form-bound IDs, or fallback CSS. Every test depends on this; resolved once project-wide rather than per-Flow.
+
+Scope: project-wide.
+
+Signals in P1 (docs/specs): contributor guides or testing docs mentioning selector conventions, `data-testid`, role-based queries; design-system docs naming component primitives or attribute conventions.
+
+Signals in P2 (live app): presence or absence of `data-testid` (or equivalent) on interactive elements; semantic HTML quality (proper roles, labelled inputs, headings); IDs that look stable vs framework-generated; consistency of conventions across pages.
+
+Signals in P3 (codebase): existing test selectors in any test directory; component libraries that emit known attributes (`aria-*`, stable classes); template/JSX patterns that establish naming (e.g. Spring form binding produces `[name="..."]` and `#fieldId`; React libraries that emit `data-*`); absence of testid wiring in templates.
+
+Default resolution strategies (P5): a recorded **precedence ladder** that every batch follows. Common ordering: (1) `getByRole` / `getByLabel` / `getByText` for semantic targets; (2) `data-testid` (or equivalent) when present and consistent; (3) framework-guaranteed IDs / `[name="..."]`; (4) scoped CSS as a last resort. Record the chosen ordering in the repo's docs. When `data-testid` coverage is sparse but valuable, log an entry in `app-testability-suggestions.md` rather than over-relying on brittle CSS.
+
+Common gotchas: framework-generated IDs that change between builds; selectors that pass in isolation but match multiple elements on shared layouts (`.btn`); non-semantic divs masquerading as buttons (no role); partial `data-testid` coverage being pretended to be universal; selector style drifting across batches when the convention isn't written down.
 
 ---
 

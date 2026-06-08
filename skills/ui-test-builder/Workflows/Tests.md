@@ -15,7 +15,8 @@ This is the workflow when a Flow Map exists and the user wants tests generated, 
 - If all the batch's Capabilities are already proven (helper / fixture code exists in the repo's test directory and passed in prior batches), skip P5 and go to P6.
 - For each new Capability, **read its entry in the [Capabilities catalog](../Capabilities.md)** (if it's a catalog-named capability). The entry's "Default resolution strategies" seed the proposal — adapt them to the project's existing patterns. For novel capabilities (not in the catalog), reason from the Flow's needs directly.
 - Capability code lands in the repo's test directory, following the Playwright convention for the project's language.
-- **Record the chosen strategy and rationale in the repo's docs location.** P6 reads these decisions from there — same source the human reads. There is no separate handoff channel.
+- **Record the chosen strategy and rationale in the repo's docs location** (`ui-testing-strategy.md`). P6 reads these decisions from there — same source the human reads. There is no separate handoff channel.
+- **The strategy doc is created in P5, not earlier.** Append one entry per capability as each is resolved. Do not pre-scaffold the doc upstream of P5 with placeholder rows tied to Flow IDs — P4 may renumber Flows during reconciliation, leaving stale rows that later edits can't match. If you need to surface "strategies are coming" before P5, do it in chat, not in a file.
 
 ### Qualification check
 
@@ -148,7 +149,7 @@ Re-runs scale with the size of the change, not the size of the app.
 | Artifact | Where | Filled during |
 |---|---|---|
 | Flow Map (`status` updates) | Repo's docs location | P5/P6 |
-| Capability strategies + rationale | Repo's docs location | P5 |
+| Capability strategies + rationale | Repo's docs location, `ui-testing-strategy.md` | P5 (one entry per capability, as resolved) |
 | App-testability suggestions | Repo's docs location, `app-testability-suggestions.md` | P5/P6 (on accept-leakage, brittle selectors, missing reset paths, etc.) |
 | Session journal | Repo's docs location | End of session |
 | Capability code | Repo's test directory | P5 |

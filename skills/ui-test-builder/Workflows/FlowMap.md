@@ -109,11 +109,15 @@ Do not paste flow tables into chat. The artifact is the table.
 
 **1. New flows first** — these are the primary value of the run.
 
-For each Flow that's new (no prior coverage, or no prior Flow Map entry in regeneration mode):
+For Flows that are new (no prior coverage, or no prior Flow Map entry in regeneration mode), batch them into a single proposal turn:
 
-- Treat it as **in scope by default** — do not ask "is this relevant?". The user redirects with "drop that one" if they disagree.
-- Ask only for **priority** (`high` / `medium` / `low`). The default is `medium` unless the discovery phase had a strong signal.
-- Flip status to `confirmed` after priority is set; update the file inline.
+- Treat each as **in scope by default** — do not ask "is this relevant?". The user redirects with "drop that one" if they disagree.
+- **Propose a priority** for each (`high` / `medium` / `low`) based on discovery signals; default to `medium` when no signal pushes either direction.
+- Present the proposals as a compact list in chat — Flow name, one-line intent, proposed priority — and ask a single question: "any changes?"
+- The user replies with a list of adjustments (e.g. "F12, F14 high; F13 low; drop F15") or confirms as-is.
+- Apply the edits, flip each in-scope new Flow's status to `confirmed`, and update `ui-flow-map.md` inline.
+
+This batched proposal is the only step in P4 that resolves multiple Flows in one turn. Other decisions (conflicts, branches, capability strategies) pace one at a time per [../Principles.md](../Principles.md) because each answer can shape the next question; priority assignments don't fork each other, so a single "any changes?" question is enough.
 
 **2. Conflicts that affect test behavior.**
 
@@ -154,11 +158,19 @@ Surface each, recommend confirm or drop based on plausibility. Update status as 
 
 **7. Gaps (Flows)** — final pass: ask for Flows no source could see (the ones only the user knows about).
 
-**8. Capabilities tagging** — surface the `capabilities` set tagged across all confirmed Flows as a structured summary. For each capability, show:
+**8. Capabilities review** — two parts: a catalog sweep, then the aggregate review.
+
+**8a. Catalog sweep.** Walk every entry in the [Capabilities catalog](../Capabilities.md) and check whether it was tagged on any confirmed Flow. For each *untagged* entry, evaluate whether it plausibly applies — either project-wide (e.g. `selector conventions`, `accessibility scans`) or to specific Flows whose signals were missed during P1/P2/P3. Surface findings as a list of proposals in a single turn:
+
+> "Catalog entries not tagged but may apply: `selector conventions` (no `data-testid` attrs in the app — proposing project-wide), `time / clock control` (F18 'view upcoming visits' shows relative dates). Pull any in, or skip?"
+
+The user replies with which to adopt; apply tags and resolution scopes inline.
+
+**8b. Aggregate review.** Surface the final `capabilities` set across all confirmed Flows as a structured summary. For each capability, show:
 
 - **Name**
 - **What it is** — one line
-- **Flow count** — how many confirmed Flows are tagged with it
+- **Flow count** — how many confirmed Flows are tagged with it (or "project-wide" when not Flow-scoped)
 
 Ask the user to flag any that are misapplied or missing. Do not walk per-Flow — capabilities are reconciled in aggregate. This step runs before the Flow Map workflow closes and before the Tests workflow begins; a bare name list is not enough to evaluate against.
 

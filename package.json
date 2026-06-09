@@ -1,0 +1,21 @@
+{
+  "name": "@liatrio-forge/ui-test-builder",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Multi-skill repository. Node deps are CI-only — semantic-release + plugins for the per-skill release pipeline.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@semantic-release/commit-analyzer": "^13.0.0",
+    "@semantic-release/exec": "^7.0.3",
+    "@semantic-release/git": "^10.0.1",
+    "@semantic-release/github": "^11.0.1",
+    "@semantic-release/release-notes-generator": "^14.0.1",
+    "conventional-changelog-conventionalcommits": "^8.0.0",
+    "js-yaml": "^4.1.0",
+    "semantic-release": "^24.2.0",
+    "semantic-release-monorepo": "^8.0.2"
+  }
+}

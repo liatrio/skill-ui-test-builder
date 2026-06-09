@@ -1,0 +1,81 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+  actions: write
+  packages: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install semantic-release toolchain
+        run: npm ci --no-audit --no-fund
+
+      - name: Pull latest main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase --autostash origin main
+
+      - name: Release
+        working-directory: skills/ui-test-builder
+        env:
+          SKILL: ui-test-builder
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx semantic-release --extends "$GITHUB_WORKSPACE/.releaserc.cjs"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Reconcile publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NAMESPACE: ${{ github.repository_owner }}
+        # Backfills any ui-test-builder-v* tag whose GHCR manifest is missing,
+        # covering both the just-cut tag and historical publish failures.
+        run: |
+          set -euo pipefail
+          namespace="${NAMESPACE,,}"
+          git fetch --tags --force --quiet
+          dispatched=0
+          while IFS= read -r tag; do
+            [ -n "$tag" ] || continue
+            version="${tag#ui-test-builder-v}"
+            ref="ghcr.io/${namespace}/skills/ui-test-builder:${version}"
+            if docker manifest inspect "$ref" >/dev/null 2>&1; then
+              echo "✓ ${ref} already published"
+            else
+              echo "→ ${ref} missing — dispatching publish.yml --ref ${tag}"
+              if ! gh workflow run publish.yml --ref "$tag" -f skill="ui-test-builder" -f version="$version"; then
+                echo "::warning::reconcile: failed to dispatch publish for ${tag}"
+              else
+                dispatched=$((dispatched + 1))
+              fi
+            fi
+          done < <(git tag -l "ui-test-builder-v*")
+          echo "Reconcile complete: ${dispatched} publish dispatch(es)."

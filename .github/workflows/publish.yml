@@ -1,0 +1,212 @@
+# Fires the per-skill OCI publish for a tag of the form
+# <skill-name>-v<semver>. Verifies the resolved commit's SKILL.md
+# `metadata.version` matches, then runs the publish pipeline INLINE:
+# validate identity, log in to GHCR, install skills-oci, stage the
+# artifact, push to ghcr.io/<owner>/skills/<skill>:<version>, and
+# attest build provenance.
+#
+# Triggers:
+#   - workflow_dispatch (primary): dispatched by release.yml after a
+#     successful semantic-release. This path is required because tag
+#     pushes performed with the default GITHUB_TOKEN do not start
+#     downstream workflow runs; workflow_dispatch is the documented
+#     exception. See:
+#     https://docs.github.com/actions/using-workflows/triggering-a-workflow#triggering-a-workflow-from-a-workflow
+#   - push (tag): retained as a fallback so a manually pushed
+#     <skill>-v<semver> tag still publishes.
+
+name: Publish
+
+on:
+  push:
+    tags:
+      - "*-v*"
+  workflow_dispatch:
+    inputs:
+      skill:
+        description: "Skill name (must match skills/<skill>/SKILL.md)"
+        required: true
+        type: string
+      version:
+        description: "Version (must match metadata.version in SKILL.md at the dispatched ref)"
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  attestations: write
+  contents: read
+  packages: write
+
+env:
+  SKILLS_PLATFORM_REF: v1.15.1
+  SKILLS_OCI_VERSION: "sha256:0a1cb217cdde0f1285d9e05d49e46d010aa745828eb4ce97bb51770d0699f336"  # liatrio/skills-oci v0.1.0
+
+jobs:
+  parse:
+    runs-on: ubuntu-latest
+    outputs:
+      skill: ${{ steps.parse.outputs.skill }}
+      version: ${{ steps.parse.outputs.version }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Install yq
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo wget -qO /usr/local/bin/yq \
+            https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
+
+      - id: parse
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+          INPUT_SKILL: ${{ inputs.skill }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            skill="$INPUT_SKILL"
+            version="$INPUT_VERSION"
+          else
+            if [[ "$TAG" != *-v* ]]; then
+              echo "::error::publish: tag '$TAG' does not match <skill>-v<semver>"
+              exit 1
+            fi
+            version="${TAG##*-v}"
+            skill="${TAG%-v"$version"}"
+          fi
+
+          semver='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
+          if [[ ! "$version" =~ $semver ]]; then
+            echo "::error::publish: version '$version' is not a valid semver"
+            exit 1
+          fi
+          ident='^[a-z0-9]+(-[a-z0-9]+)*$'
+          if [[ ! "$skill" =~ $ident ]]; then
+            echo "::error::publish: skill '$skill' does not match kebab-case identifier"
+            exit 1
+          fi
+          if [ ! -f "skills/$skill/SKILL.md" ]; then
+            echo "::error::publish: skills/$skill/SKILL.md not found at checked-out ref"
+            exit 1
+          fi
+
+          # SKILL.md is YAML frontmatter + markdown body; feeding the whole
+          # file to yq fails because yq treats the closing `---` as a doc
+          # separator and then chokes on the markdown. Extract just the
+          # frontmatter (the block between the first two `---` lines) first.
+          stamped=$(awk '/^---$/{f=!f; next} f' "skills/$skill/SKILL.md" | yq -r '.metadata.version // ""')
+          if [ "$stamped" != "$version" ]; then
+            echo "::error::publish: requested version '$version' does not match metadata.version '$stamped' in skills/$skill/SKILL.md"
+            exit 1
+          fi
+
+          {
+            echo "skill=$skill"
+            echo "version=$version"
+          } >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: parse
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.push.outputs.ref }}
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - name: Checkout caller repo
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Checkout skills-platform (for composite actions)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: liatrio/skills-platform
+          ref: ${{ env.SKILLS_PLATFORM_REF }}
+          path: .skills-platform
+
+      - name: Resolve namespace
+        id: ids
+        shell: bash
+        run: |
+          set -euo pipefail
+          namespace="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "namespace=$namespace" >> "$GITHUB_OUTPUT"
+
+      - name: Validate skill identity
+        id: validate
+        uses: ./.skills-platform/.github/actions/validate-skill-identity
+        with:
+          name: ${{ needs.parse.outputs.skill }}
+          namespace: ${{ steps.ids.outputs.namespace }}
+          version: ${{ needs.parse.outputs.version }}
+          skill-path: skills/${{ needs.parse.outputs.skill }}
+
+      - name: Log in to GHCR
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # --bundle-from-oci fetches the attestation from the OCI registry
+      # referrers (skills-oci's build workflow uses attest-build-provenance
+      # with push-to-registry: true). The default API path requires read
+      # access to liatrio/skills-oci, which the workflow's GITHUB_TOKEN
+      # lacks if that repo is private/internal; the registry path only
+      # needs the same access that already let docker pull succeed.
+      - name: Install skills-oci
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/liatrio/skills-oci@${SKILLS_OCI_VERSION}"
+          docker pull "$image"
+          gh attestation verify "oci://${image}" \
+            --owner liatrio \
+            --bundle-from-oci \
+            --signer-workflow "liatrio/skills-oci/.github/workflows/_build-push.yml"
+          cid="$(docker create "$image")"
+          docker cp "${cid}:/ko-app/skills-oci" "${RUNNER_TEMP}/skills-oci"
+          docker rm "${cid}"
+          chmod +x "${RUNNER_TEMP}/skills-oci"
+          echo "${RUNNER_TEMP}" >> "$GITHUB_PATH"
+        shell: bash
+
+      - name: Stage skill content
+        id: stage
+        uses: ./.skills-platform/.github/actions/stage-skill-content
+        with:
+          skill-path: skills/${{ needs.parse.outputs.skill }}
+
+      - name: Push OCI artifact
+        id: push
+        env:
+          NAMESPACE: ${{ steps.ids.outputs.namespace }}
+          NAME: ${{ needs.parse.outputs.skill }}
+          VERSION: ${{ steps.validate.outputs.resolved-version }}
+          STAGE_DIR: ${{ steps.stage.outputs.stage-dir }}
+        run: |
+          set -euo pipefail
+          ref="ghcr.io/${NAMESPACE}/skills/${NAME}:${VERSION}"
+          out_file=$(mktemp)
+          skills-oci push --plain "$ref" "$STAGE_DIR" | tee "$out_file"
+          digest=$(grep -oE 'sha256:[a-f0-9]{64}' "$out_file" | tail -n1)
+          if [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::publish: failed to capture a sha256 digest from skills-oci push output"
+            exit 1
+          fi
+          {
+            echo "ref=$ref"
+            echo "digest=$digest"
+          } >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32 # v4.1.0
+        with:
+          subject-name: ghcr.io/${{ steps.ids.outputs.namespace }}/skills/${{ needs.parse.outputs.skill }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

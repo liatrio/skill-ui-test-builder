@@ -1,0 +1,101 @@
+name: PR smoke
+
+on:
+  pull_request:
+    paths:
+      - "skills/ui-test-builder/**"
+      - ".github/workflows/pr-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SKILLS_PLATFORM_REF: v1.15.1
+  SKILLS_OCI_VERSION: "sha256:0a1cb217cdde0f1285d9e05d49e46d010aa745828eb4ce97bb51770d0699f336"  # liatrio/skills-oci v0.1.0
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    services:
+      registry:
+        image: registry:2@sha256:46faa9a1ae6813194b53921a370f2f4f8c5e1aae228a89bceafef5847a6a3278
+        ports:
+          - 5000:5000
+    steps:
+      - name: Checkout caller repo
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Checkout skills-platform (for composite actions)
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: liatrio/skills-platform
+          ref: ${{ env.SKILLS_PLATFORM_REF }}
+          path: .skills-platform
+
+      - name: Resolve namespace and synthesize PR version
+        id: ids
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          namespace="${GITHUB_REPOSITORY_OWNER,,}"
+          sha="${PR_HEAD_SHA:-$GITHUB_SHA}"
+          {
+            echo "namespace=$namespace"
+            echo "version=0.0.0-pr.${sha:0:7}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Validate skill identity
+        uses: ./.skills-platform/.github/actions/validate-skill-identity
+        with:
+          name: ui-test-builder
+          namespace: ${{ steps.ids.outputs.namespace }}
+          version: ${{ steps.ids.outputs.version }}
+          skill-path: skills/ui-test-builder
+
+      - name: Log in to GHCR
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install skills-oci
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/liatrio/skills-oci@${SKILLS_OCI_VERSION}"
+          docker pull "$image"
+          gh attestation verify "oci://${image}" \
+            --owner liatrio \
+            --signer-workflow "liatrio/skills-oci/.github/workflows/_build-push.yml"
+          cid="$(docker create "$image")"
+          docker cp "${cid}:/ko-app/skills-oci" "${RUNNER_TEMP}/skills-oci"
+          docker rm "${cid}"
+          chmod +x "${RUNNER_TEMP}/skills-oci"
+          echo "${RUNNER_TEMP}" >> "$GITHUB_PATH"
+
+      - name: Stage skill content
+        id: stage
+        uses: ./.skills-platform/.github/actions/stage-skill-content
+        with:
+          skill-path: skills/ui-test-builder
+
+      - name: Push to in-job registry
+        env:
+          NAMESPACE: ${{ steps.ids.outputs.namespace }}
+          VERSION: ${{ steps.ids.outputs.version }}
+          STAGE_DIR: ${{ steps.stage.outputs.stage-dir }}
+        run: |
+          set -euo pipefail
+          ref="localhost:5000/${NAMESPACE}/skills/ui-test-builder:${VERSION}"
+          out_file=$(mktemp)
+          skills-oci push --plain --plain-http "$ref" "$STAGE_DIR" | tee "$out_file"
+          digest=$(grep -oE 'sha256:[a-f0-9]{64}' "$out_file" | tail -n1)
+          if [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::pr-smoke: failed to capture a valid sha256 digest"
+            exit 1
+          fi
+          echo "smoke push succeeded with digest=$digest"

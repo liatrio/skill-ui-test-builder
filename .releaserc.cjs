@@ -26,7 +26,7 @@ module.exports = {
       "@semantic-release/exec",
       {
         prepareCmd:
-          "yq -i '.metadata.version = \"${nextRelease.version}\"' SKILL.md",
+          "yq --front-matter=process -i '.metadata.version = \"${nextRelease.version}\"' SKILL.md",
       },
     ],
     [

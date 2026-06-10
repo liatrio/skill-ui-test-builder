@@ -32,6 +32,7 @@ jobs:
           repository: liatrio/skills-platform
           ref: ${{ env.SKILLS_PLATFORM_REF }}
           path: .skills-platform
+          token: ${{ secrets.LIATRIO_PAT }}
 
       - name: Resolve namespace and synthesize PR version
         id: ids

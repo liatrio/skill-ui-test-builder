@@ -95,11 +95,7 @@ jobs:
             exit 1
           fi
 
-          # SKILL.md is YAML frontmatter + markdown body; feeding the whole
-          # file to yq fails because yq treats the closing `---` as a doc
-          # separator and then chokes on the markdown. Extract just the
-          # frontmatter (the block between the first two `---` lines) first.
-          stamped=$(awk '/^---$/{f=!f; next} f' "skills/$skill/SKILL.md" | yq -r '.metadata.version // ""')
+          stamped=$(yq --front-matter=extract '.metadata.version // ""' "skills/$skill/SKILL.md")
           if [ "$stamped" != "$version" ]; then
             echo "::error::publish: requested version '$version' does not match metadata.version '$stamped' in skills/$skill/SKILL.md"
             exit 1
